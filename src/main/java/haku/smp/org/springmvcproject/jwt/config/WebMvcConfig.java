@@ -16,6 +16,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(jwtInterceptor)
                 .addPathPatterns("/**")
-                .excludePathPatterns("/api/users/login", "/api/users/signup", "/chat.html", "/ws-stomp/**", "/ws-stomp");
+                .excludePathPatterns("/api/users/login", "/api/users/signup", "/chat.html", "/ws-stomp/**", "/ws-stomp", "/favicon.ico ");
     }
 }

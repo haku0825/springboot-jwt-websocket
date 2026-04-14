@@ -2,43 +2,64 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>초간단 웹소켓 통합 테스트</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+  <title>웹소켓 채팅방</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
   <style>
-    body { font-family: sans-serif; padding: 20px; }
-    .box { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; background: #f9f9f9; }
-    input { padding: 5px; margin-right: 5px; }
-    button { padding: 5px 10px; cursor: pointer; }
+    body { font-family: 'Malgun Gothic', sans-serif; background-color: #f0f0f0; padding: 20px; }
+    .container { max-width: 500px; margin: 0 auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+    .control-box { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #eee; }
+    input[type="text"], input[type="password"] { padding: 8px; margin-right: 5px; border: 1px solid #ccc; border-radius: 4px; }
+    button { padding: 8px 12px; background: #333; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #555; }
+
+    /* 💬 카카오톡 느낌 채팅방 디자인 */
+    .chat-room { background: #b2c7d9; height: 400px; border-radius: 10px; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; }
+    .input-area { display: flex; margin-top: 10px; }
+    .input-area input { flex: 1; padding: 10px; border-radius: 20px; border: none; outline: none; }
+    .input-area button { background: #ffeb33; color: #333; font-weight: bold; margin-left: 10px; border-radius: 20px; padding: 0 20px; }
+
+    /* 말풍선 스타일 */
+    .msg-wrap { display: flex; flex-direction: column; margin-bottom: 15px; }
+    .msg-wrap.me { align-items: flex-end; }
+    .msg-wrap.other { align-items: flex-start; }
+    .sender-name { font-size: 12px; margin-bottom: 4px; color: #555; }
+    .bubble { max-width: 70%; padding: 10px 14px; font-size: 14px; word-break: break-all; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+    .me .bubble { background: #ffeb33; border-radius: 15px 2px 15px 15px; }
+    .other .bubble { background: white; border-radius: 2px 15px 15px 15px; }
+    .system-msg { text-align: center; font-size: 12px; color: #666; margin: 10px 0; background: rgba(0,0,0,0.05); border-radius: 15px; padding: 5px; display: inline-block; align-self: center; }
   </style>
 </head>
 <body>
 
-<div class="box">
-  <h3>🔒 1단계: API 로그인 (쿠키 발급받기)</h3>
-  <input type="text" id="email" placeholder="이메일 (예: test@test.com)">
-  <input type="password" id="password" placeholder="비밀번호">
-  <button onclick="login()">로그인 실행</button>
-  <span id="loginStatus" style="color: blue; font-weight: bold; margin-left: 10px;"></span>
-</div>
+<div class="container">
+  <div class="control-box">
+    <h3>1. 로그인 (쿠키 발급)</h3>
+    <input type="text" id="email" placeholder="이메일">
+    <input type="password" id="password" placeholder="비밀번호">
+    <button onclick="login()">로그인</button>
+    <span id="loginStatus" style="font-weight: bold; margin-left: 10px; color: blue;"></span>
+  </div>
 
-<div class="box">
-  <h3>🚀 2단계: 웹소켓 연결 (쿠키 자동 전송)</h3>
-  <button onclick="connect()">서버와 연결하기</button>
-  <button onclick="disconnect()">연결 끊기</button>
-</div>
+  <div class="control-box" style="border: none;">
+    <h3>2. 서버 연결</h3>
+    <button onclick="connect()">채팅방 입장하기</button>
+    <button onclick="disconnect()">나가기</button>
+  </div>
 
-<div class="box">
-  <h3>💬 3단계: 채팅방 (1번 방)</h3>
-  <input type="text" id="msg" placeholder="메시지 입력">
-  <button onclick="send()">전송</button>
-  <div id="chatBox" style="height: 200px; border: 1px solid #000; overflow-y: auto; margin-top: 10px; padding: 10px; background: white;"></div>
+  <div class="chat-room" id="chatRoom">
+    <div class="system-msg">채팅방에 입장해주세요.</div>
+  </div>
+
+  <div class="input-area">
+    <input type="text" id="msg" placeholder="메시지를 입력하세요" onkeypress="if(event.keyCode==13) send()">
+    <button onclick="send()">전송</button>
+  </div>
 </div>
 
 <script>
   var stompClient = null;
+  var myEmail = ""; // 내 메시지인지 구분하기 위한 변수
 
-  // [1단계] 자바스크립트로 스프링 로그인 API를 찔러서 쿠키를 받아옵니다.
   function login() {
     var email = document.getElementById('email').value;
     var password = document.getElementById('password').value;
@@ -47,52 +68,69 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email, password: password })
-    })
-            .then(response => {
-              if(response.ok) {
-                document.getElementById('loginStatus').innerText = "✅ 로그인 성공! (쿠키 저장됨)";
-              } else {
-                document.getElementById('loginStatus').innerText = "❌ 로그인 실패!";
-                alert("이메일이나 비밀번호를 확인하세요.");
-              }
-            });
-  }
-
-  // [2단계] 쿠키를 들고 웹소켓 터널을 뚫습니다.
-  function connect() {
-    // 💡 SockJS를 쓰지 않고 Stomp.client로 서버에 다이렉트 꽂기!
-    // (쿠키는 브라우저가 알아서 헤더에 실어 보냅니다)
-    stompClient = Stomp.client('ws://localhost:8080/ws-stomp');
-
-    stompClient.connect({}, function (frame) {
-      printLog("✅ 웹소켓 연결 성공!");
-      stompClient.subscribe('/sub/chat/room/1', function (res) {
-        printLog("📨 수신: " + JSON.parse(res.body).message);
-      });
-    }, function(err) {
-      printLog("❌ 연결 실패: 입구 컷 당했습니다.");
-      // 도배 방지를 위해 명시적으로 끊기
-      if(stompClient) stompClient.disconnect();
+    }).then(response => {
+      if(response.ok) {
+        myEmail = email; // 로그인 성공 시 내 이메일 저장
+        document.getElementById('loginStatus').innerText = "✅ 성공";
+      } else {
+        alert("로그인 실패!");
+      }
     });
   }
 
-  // [3단계] 메시지 전송
+  function connect() {
+    if(!myEmail) { alert("로그인을 먼저 해주세요!"); return; }
+
+    stompClient = Stomp.client('ws://localhost:8080/ws-stomp');
+
+    stompClient.connect({}, function (frame) {
+      document.getElementById('chatRoom').innerHTML = '<div class="system-msg">✅ 1번 방에 입장했습니다.</div>';
+
+      // 💡 방송국 라디오 주파수 맞추기!
+      stompClient.subscribe('/sub/chat/room/1', function (message) {
+        var receivedData = JSON.parse(message.body);
+        drawMessage(receivedData);
+      });
+    }, function(err) {
+      alert("연결 실패! (콘솔 확인)");
+    });
+  }
+
   function send() {
     var content = document.getElementById('msg').value;
-    var chatMessage = { roomId: "1", sender: "테스터", message: content };
+    if(!content || !stompClient) return;
+
+    // 💡 우체통(/pub)으로 편지 던지기! (이름은 어차피 서버가 덮어씌움)
+    var chatMessage = { roomId: "1", sender: "", message: content };
     stompClient.send("/pub/chat/message", {}, JSON.stringify(chatMessage));
-    document.getElementById('msg').value = '';
+    document.getElementById('msg').value = ''; // 입력창 비우기
+  }
+
+  function drawMessage(data) {
+    var chatRoom = document.getElementById('chatRoom');
+    var isMe = (data.sender === myEmail); // 내가 보낸 건지 확인
+
+    var wrapDiv = document.createElement('div');
+    wrapDiv.className = isMe ? "msg-wrap me" : "msg-wrap other";
+
+    var nameDiv = document.createElement('div');
+    nameDiv.className = "sender-name";
+    nameDiv.innerText = data.sender;
+
+    var bubbleDiv = document.createElement('div');
+    bubbleDiv.className = "bubble";
+    bubbleDiv.innerText = data.message;
+
+    if(!isMe) wrapDiv.appendChild(nameDiv); // 내 이름은 굳이 안 보여줌
+    wrapDiv.appendChild(bubbleDiv);
+
+    chatRoom.appendChild(wrapDiv);
+    chatRoom.scrollTop = chatRoom.scrollHeight; // 스크롤 맨 아래로
   }
 
   function disconnect() {
     if(stompClient) stompClient.disconnect();
-    printLog("❌ 연결 끊김");
-  }
-
-  function printLog(msg) {
-    var chatBox = document.getElementById('chatBox');
-    chatBox.innerHTML += "<p>" + msg + "</p>";
-    chatBox.scrollTop = chatBox.scrollHeight;
+    document.getElementById('chatRoom').innerHTML += '<div class="system-msg">❌ 연결이 끊어졌습니다.</div>';
   }
 </script>
 </body>
