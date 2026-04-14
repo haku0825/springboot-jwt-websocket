@@ -1,10 +1,99 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>$Title$</title>
+  <title>초간단 웹소켓 통합 테스트</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 20px; }
+    .box { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; background: #f9f9f9; }
+    input { padding: 5px; margin-right: 5px; }
+    button { padding: 5px 10px; cursor: pointer; }
+  </style>
 </head>
 <body>
-$END$
+
+<div class="box">
+  <h3>🔒 1단계: API 로그인 (쿠키 발급받기)</h3>
+  <input type="text" id="email" placeholder="이메일 (예: test@test.com)">
+  <input type="password" id="password" placeholder="비밀번호">
+  <button onclick="login()">로그인 실행</button>
+  <span id="loginStatus" style="color: blue; font-weight: bold; margin-left: 10px;"></span>
+</div>
+
+<div class="box">
+  <h3>🚀 2단계: 웹소켓 연결 (쿠키 자동 전송)</h3>
+  <button onclick="connect()">서버와 연결하기</button>
+  <button onclick="disconnect()">연결 끊기</button>
+</div>
+
+<div class="box">
+  <h3>💬 3단계: 채팅방 (1번 방)</h3>
+  <input type="text" id="msg" placeholder="메시지 입력">
+  <button onclick="send()">전송</button>
+  <div id="chatBox" style="height: 200px; border: 1px solid #000; overflow-y: auto; margin-top: 10px; padding: 10px; background: white;"></div>
+</div>
+
+<script>
+  var stompClient = null;
+
+  // [1단계] 자바스크립트로 스프링 로그인 API를 찔러서 쿠키를 받아옵니다.
+  function login() {
+    var email = document.getElementById('email').value;
+    var password = document.getElementById('password').value;
+
+    fetch('/api/users/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    })
+            .then(response => {
+              if(response.ok) {
+                document.getElementById('loginStatus').innerText = "✅ 로그인 성공! (쿠키 저장됨)";
+              } else {
+                document.getElementById('loginStatus').innerText = "❌ 로그인 실패!";
+                alert("이메일이나 비밀번호를 확인하세요.");
+              }
+            });
+  }
+
+  // [2단계] 쿠키를 들고 웹소켓 터널을 뚫습니다.
+  function connect() {
+    // 💡 SockJS를 쓰지 않고 Stomp.client로 서버에 다이렉트 꽂기!
+    // (쿠키는 브라우저가 알아서 헤더에 실어 보냅니다)
+    stompClient = Stomp.client('ws://localhost:8080/ws-stomp');
+
+    stompClient.connect({}, function (frame) {
+      printLog("✅ 웹소켓 연결 성공!");
+      stompClient.subscribe('/sub/chat/room/1', function (res) {
+        printLog("📨 수신: " + JSON.parse(res.body).message);
+      });
+    }, function(err) {
+      printLog("❌ 연결 실패: 입구 컷 당했습니다.");
+      // 도배 방지를 위해 명시적으로 끊기
+      if(stompClient) stompClient.disconnect();
+    });
+  }
+
+  // [3단계] 메시지 전송
+  function send() {
+    var content = document.getElementById('msg').value;
+    var chatMessage = { roomId: "1", sender: "테스터", message: content };
+    stompClient.send("/pub/chat/message", {}, JSON.stringify(chatMessage));
+    document.getElementById('msg').value = '';
+  }
+
+  function disconnect() {
+    if(stompClient) stompClient.disconnect();
+    printLog("❌ 연결 끊김");
+  }
+
+  function printLog(msg) {
+    var chatBox = document.getElementById('chatBox');
+    chatBox.innerHTML += "<p>" + msg + "</p>";
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+</script>
 </body>
 </html>
